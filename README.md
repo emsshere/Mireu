@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/showcase/mireu.jpg" width="100%" alt="Mireu — Discord Rich Presence for Android" />
+  <img src="src/main/res/drawable-nodpi/mireu.png" width="160" alt="Mireu logo" />
 </p>
 
 <h1 align="center">Mireu · B-1.0.0</h1>
