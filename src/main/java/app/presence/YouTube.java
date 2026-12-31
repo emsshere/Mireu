@@ -73,10 +73,45 @@ final class YouTube {
             return now-unknownSince<2000;
         }
     }
-    // Background handoffs require a stable item inside the foreground-confirmed session.
     static boolean audioRoute(boolean fresh,String page){
         return !fresh || UNKNOWN.equals(page) || HOME.equals(page);
     }
+    // A missing queue ID often fills in just after a track transition.
+    static boolean reuseSource(String id,long elapsed){
+        return elapsed>=0 && elapsed<(id.isEmpty()?300:4000);
+    }
+    static boolean prefetch(boolean playing,boolean live,String id,String by,long duration,RpcProfile opts){
+        return playing && !live && id.isEmpty() && !by.isEmpty() && duration>0
+            && opts.thumbnail && opts.fields[3].isEmpty();
+    }
+    static final class Thumbnail {
+        private long detected=-1,ready=-1,sent=-1,deadline=-1;
+        private String url="";
+        void begin(long now){
+            detected=now;ready=sent=deadline=-1;url="";
+        }
+        // Give a fast lookup one chance to share the initial send with the title.
+        // Repeated callbacks must never push the deadline forward.
+        long waitForArt(long now,boolean resolving,boolean firstPlaying){
+            if(!resolving || !firstPlaying)return 0;
+            if(deadline<0)deadline=now+350;
+            return Math.max(0,deadline-now);
+        }
+        void resolved(String image,long now){
+            if(!image.equals(url)){
+                url=image;ready=image.isEmpty()?-1:now;sent=-1;
+            }
+        }
+        void submitting(String image,long now){
+            if(ready>=0 && sent<0 && url.equals(image))sent=now;
+        }
+        String timing(){
+            if(detected<0 || ready<0)return "";
+            return " • URL ready "+(ready-detected)+" ms"+
+                (sent<0?" • waiting to send":" • sent to SDK "+(sent-detected)+" ms");
+        }
+    }
+    // Background handoffs require a stable item inside the foreground-confirmed session.
     static final class Autoplay {
         private String pending="";
         private long since;
@@ -84,8 +119,9 @@ final class YouTube {
         boolean ready(String key,long now,boolean eligible){
             if(!eligible || key.isEmpty()){clear();return false;}
             if(!key.equals(pending)){pending=key;since=now;return false;}
-            return now-since>=700;
+            return remaining(now)==0;
         }
+        long remaining(long now){return Math.max(0,since+700-now);}
         static boolean eligible(boolean trusted,boolean playing,long duration,String creator,String id){
             return trusted && playing && duration>180000 && (!creator.isEmpty() || !id.isEmpty());
         }

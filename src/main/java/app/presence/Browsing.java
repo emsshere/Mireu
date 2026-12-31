@@ -29,8 +29,13 @@ final class Browsing {
     private long through,lastPoll,lastEvent=-1,lastInput=-1;
     private int generation;
     private boolean pending;
+    private boolean mihonMain;
+    private long checked=-1;
+    boolean recentMain(){
+        return mihonMain && checked>=0 && SystemClock.elapsedRealtime()-checked<1300;
+    }
     void reset(){
-        generation++;pending=false;through=lastPoll=0;lastEvent=lastInput=-1;state.reset();
+        mihonMain=false;checked=-1;generation++;pending=false;through=lastPoll=0;lastEvent=lastInput=-1;state.reset();
     }
     boolean poll(Context context){
         if((!Policy.roblox && !enabled(context)) || !granted(context)
@@ -55,6 +60,8 @@ final class Browsing {
                     pending=false;
                     if(sample==null)return; // No usable answer. Keep the last successful cursor.
                     through=now;
+                    if(Policy.mihon)mihonMain=sample.time>=lastEvent && sample.time>=0 && sample.main;
+                    checked=elapsed;
                     boolean changed=sample.time>lastEvent || sample.input>lastInput;
                     lastEvent=Math.max(lastEvent,sample.time);
                     lastInput=Math.max(lastInput,sample.input);
@@ -68,9 +75,9 @@ final class Browsing {
     }
     private static final class Sample {
         long time=-1,input=-1;
-        int signal;
+        int signal;boolean main;
         void consider(long when,int value){
-            if(value!=BrowseState.NONE && when>=time){signal=value;time=when;}
+            if(value!=BrowseState.NONE && when>=time){signal=value;time=when;main=false;}
         }
     }
     // Activity resume/pause use the same event values on Android 9 and Android 10+.
@@ -85,9 +92,14 @@ final class Browsing {
                 int type=e.getEventType();
                 if(type==UsageEvents.Event.USER_INTERACTION && Policy.allowed(e.getPackageName()))
                     sample.input=Math.max(sample.input,e.getTimeStamp());
-                else if(type==UsageEvents.Event.MOVE_TO_FOREGROUND)
+                else if(Policy.mihon && type==UsageEvents.Event.MOVE_TO_BACKGROUND && Policy.allowed(e.getPackageName()))
+                    sample.consider(e.getTimeStamp(),BrowseState.LEFT);
+                else if(type==UsageEvents.Event.MOVE_TO_FOREGROUND){
                     sample.consider(e.getTimeStamp(),BrowseState.signal(BrowseState.NONE,
                         Policy.allowed(e.getPackageName()),true));
+                    if(Policy.mihon && sample.time==e.getTimeStamp())
+                        sample.main=Policy.mihonMain(e.getPackageName(),e.getClassName());
+                }
                 else if(type==UsageEvents.Event.SCREEN_NON_INTERACTIVE || type==UsageEvents.Event.KEYGUARD_SHOWN)
                     sample.consider(e.getTimeStamp(),BrowseState.LOCKED);
             }

@@ -2,19 +2,28 @@
   <img src="src/main/res/drawable-nodpi/mireu.png" width="160" alt="Mireu logo" />
 </p>
 
-<h1 align="center">Mireu · B-1.0.0</h1>
+<h1 align="center">Mireu · B-1.0.8 (89)</h1>
 <p align="center">
   Share what you watch, read and play on Discord from your Android phone or tablet.
 </p>
 <p align="center">
-  <a href="https://github.com/emsshere/Mireu/releases/latest/download/Mireu.apk"><strong>Download Mireu.apk</strong></a> ·
+  <a href="https://github.com/emsshere/Mireu/releases/latest/download/Mireu.apk">Public APK</a> ·
   <a href="https://github.com/emsshere/Mireu/releases/latest">Release notes</a> ·
   <a href="https://discord.gg/YN63Vszd6J">Join Discord</a> ·
   <a href="https://github.com/emsshere/MireuTV">Android TV edition</a>
 </p>
 
-> **Public beta · Android 9+ · ARM64**  
+> **Public beta · Android 9+ · ARM64**
 > Mireu may miss an activity or show incorrect details. [Report a bug](https://github.com/emsshere/Mireu/issues) with your device, Android version and the steps that triggered it. Remove personal details from screenshots.
+
+## What's new in 1.0.8
+
+- Customizable small activity badges on supported apps and a cleaner presence editor.
+- More reliable Mihon browsing, chapter and artwork updates.
+- Faster YouTube thumbnail matching and better background autoplay handling.
+- Fixed Roblox in-game badge and simplified Nuvio variant selection.
+
+See [release notes](RELEASE.md) for all changes.
 
 ## What friends see
 
@@ -42,16 +51,20 @@ Browse in Nuvio, start an episode, then pause. Your Discord card changes with yo
   <img src="docs/showcase/reading.jpg" width="31%" alt="Mihon under Reading" />
   <img src="docs/showcase/gaming.jpg" width="31%" alt="Roblox under Gaming" />
 </p>
-<p align="center"><em>Phone screenshots from testing. The beta removes the idle “Ready to share” line.</em></p>
+<p align="center"><em>Phone screenshots from testing. Mireu removes the idle “Ready to share” line.</em></p>
 
 ## Get started
 
-1. Install [Mireu.apk](https://github.com/emsshere/Mireu/releases/latest/download/Mireu.apk). Android displays version **1.0.0** for this beta.
+1. Download [Mireu.apk](https://github.com/emsshere/Mireu/releases/latest/download/Mireu.apk). Android reports **1.0.8 (89)** and package `app.presence`. Existing official installations can update in place.
 2. Follow setup, connect Discord and enable activity sharing in Discord. Grant the access Mireu requests for your chosen app.
 3. Pick one app under **Apps**. For Nuvio, choose **Standard** or **Enhanced**. Disable any other Discord integration that publishes the same activity.
 4. Tap **Start sharing** and open the selected app. Use **Activity → Customize presence** to edit the text, artwork and buttons. Check links from another Discord account if they are hidden on your own profile.
 
 Tap your avatar to manage the linked account. **Stop sharing** clears your activity. **Settings → Check for updates** shows the next release and its changes before Android asks you to install it.
+
+### Shizuku (Mihon and Roblox)
+
+For the best Mihon detection and automatic Roblox experience detection, install and start [Shizuku](https://shizuku.rikka.app/guide/setup/), then grant Mireu access. Select **Mihon detection** before sharing to enable enhanced detection. Mihon's standard accessibility-based detection can still work without Shizuku. The Hide NSFW setting disables the enhanced browsing fallback when screen details are unavailable.
 
 ### Roblox
 
@@ -63,6 +76,7 @@ Join a game to see its public experience link. Leaving returns to **On mobile** 
 
 - Notification access gives Mireu access to media sessions. Usage access helps identify the foreground app. Background battery access helps sharing stay active.
 - Accessibility can read visible information in supported apps, including Mihon chapters and YouTube titles. Roblox detection also uses Shizuku to check Roblox log events for public game IDs.
+- Optional Mihon detection uses Shizuku to inspect resumed activities during missing screen data. The helper returns a boolean and stores no activity list. Accessibility remains required.
 - Activity details go to Discord. Artwork and link lookups can send titles or identifiers to external services. Custom display text can still reveal the original title through artwork or links. Mihon’s content filter can miss titles.
 - Browsing is enabled by default. Review your settings before sharing. Grant installation access to Mireu only if you want to install updates from the app.
 

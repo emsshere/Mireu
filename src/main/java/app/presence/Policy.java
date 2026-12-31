@@ -79,10 +79,46 @@ final class Policy {
     static boolean blameSeries(String title){
         return "BLAME!".equalsIgnoreCase(java.text.Normalizer.normalize(title,java.text.Normalizer.Form.NFKC).trim());
     }
+    // Exclude prose and UI labels even if scrolling moves them into the title area.
+    static boolean plausibleMangaTitle(String text){
+        String s=text.trim();
+        if(s.isEmpty() || s.endsWith("…") || s.endsWith("...") || s.length()>240)return false;
+        if(s.length()>=65 && (s.endsWith(".") || s.contains(". ") || s.contains("。")))return false;
+        return !s.matches("(?iu)^(?:in library|not in library|add to library|in bibliotheek|webview|tracker|n/a|description|synopsis|unknown author|onbekende auteur|[0-9.,]+(?: trackers?)?)$")
+            && !s.matches("(?iu)^(?:[0-9]+[- ]year[- ]old|[0-9]+ years (?:ago|old)) .{38,}")
+            && !s.matches(".*[★☆•].*") && !s.matches("(?iu).*[(][a-z]{2}(?:-[a-z]{2})?[)]$");
+    }
+    static boolean detailTitle(String text,int left,int top,int width,int screenWidth,float dp,boolean action){
+        // Mihon phone layout places title to the right of the cover. The
+        // collapsed toolbar can move to the left but stays above the list.
+        if(!plausibleMangaTitle(text) || top<0 || width<=0)return false;
+        return left>=screenWidth*.22 || (top<=dp*88 && width<screenWidth*.84 && left>=dp*30)
+            || (action && top<dp*160 && width<screenWidth*.87 && left>=dp*16);
+    }
+    static String mangaLookup(String raw){
+        return raw.trim().equalsIgnoreCase("CigaCherry")?"Cigarette & Cherry":raw;
+    }
+    static int mangaCatalog(String key){
+        if(key.equals("hirayasumi"))return 132288;
+        if(key.equals("cigarettecherry") || key.equals("cigaretteandcherry"))return 102215;
+        return 0;
+    }
+    static final String GIE_WEB="https://webtoon-phinf.pstatic.net/20260103_141/1767441438022F7syO_JPEG/fd3c4825-8ed2-4eaf-acf1-38c5f8efd1c14930480110809535341.jpg";
+    static final String GIE_GLOBAL="https://globalcomix.com/img/processed/comic-cover/49b7002f09e3756bf592b85eaaee3f9e/164043_c328a43c619594045b4ce6090d9f450d_large.webp";
+    static boolean publisherCover(String key,boolean filtered,String rating){
+        return "giegie".equals(key) && (!filtered || "general".equals(rating));
+    }
+    static boolean retryChapterCover(boolean entering,boolean missing,boolean pending,long elapsed){
+        return entering && missing && !pending && elapsed>=10000;
+    }
+    static long coverBackoff(int failures,boolean temporary){
+        if(!temporary)return 30000;
+        return Math.min(60000L,4000L<<Math.min(4,Math.max(0,failures-1)));
+    }
     static boolean mangaHeading(String s,int top,int centerX,int height,int w,int h,float dp){
         if(top>h*.33 || centerX<w*.26 || height<dp*21 || height>h*.32)return false;
         if(height>dp*82 && (top>h*.22 || centerX<w*.45))return false;
-        return !s.isEmpty() && !creatorList(s) && !chapterCount(s) && !navigation(s) && !chapterLabel(s)
+        return plausibleMangaTitle(s) && !creatorList(s) && !chapterCount(s) && !navigation(s) && !chapterLabel(s)
             && !s.matches("(?iu)^(?:[0-9]+|tracker|bibliotheek|library|webview|in bibliotheek|chapter|hoofdstuk|ongoing|completed|voltooid|lopend|[0-9]+ trackers?)$")
             && !s.matches("(?iu)^(?:voltooid|ongoing|completed|lopend|hiatus|unknown|onbekend|cancelled|geannuleerd) *[•·].*")
             && !s.matches("[0-9]{1,4}[-/][0-9]{1,2}[-/].*");
@@ -160,6 +196,20 @@ final class Policy {
     static String browsingTitle(int app){
         return app==0 && nuvio==Nuvio.ENHANCED?"Browsing Nuvio Enhanced":
             app==0?"Browsing Nuvio":"Browsing Stremio";
+    }
+    static boolean mihonMain(String pkg,String cls){
+        return "app.mihon".equals(pkg) && "eu.kanade.tachiyomi.ui.main.MainActivity".equals(cls);
+    }
+    // Unknown output or conflicting resumed activities never establish foreground.
+    static int mihonResumed(String line){
+        String s=line.trim();
+        if(!(s.startsWith("topResumedActivity=") || s.startsWith("mResumedActivity:")
+                || s.startsWith("ResumedActivity:")))return 0;
+        return s.matches(".*ActivityRecord[^ ]* +u[0-9]+ +app[.]mihon/eu[.]kanade[.]tachiyomi[.]ui[.]main[.]MainActivity[ }].*")?1:-1;
+    }
+    static boolean allowMihonFallback(boolean missingRoot,boolean safe,boolean browsing,
+            boolean filter,boolean reader,boolean confirmed){
+        return missingRoot && safe && browsing && !filter && !reader && confirmed;
     }
     static boolean allowed(String pkg){return roblox?"com.roblox.client".equals(pkg):!youtube && (mihon?"app.mihon":stremio?"com.stremio.one":nuvio.pkg).equals(pkg);}
     enum Connection { PUBLISH, WAIT, STOP }

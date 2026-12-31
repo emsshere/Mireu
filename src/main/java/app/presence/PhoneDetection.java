@@ -24,11 +24,17 @@ final class PhoneDetection implements ServiceConnection {
         if(app!=null)return;
         app=c.getApplicationContext();
         Shizuku.addRequestPermissionResultListener((code,result)->{
+            if(code==MihonAssist.REQUEST){
+                if(result==PackageManager.PERMISSION_GRANTED)MihonAssist.enable(app,true);
+                else toast("Mihon will use standard detection");
+                return;
+            }
             if(code!=REQUEST)return;
             if(result==PackageManager.PERMISSION_GRANTED)enable(app);
             else toast("Access denied • allow Mireu in Shizuku’s authorized apps");
         });
         Shizuku.addBinderDeadListener(()->{
+            MihonAssist.stop();
             if(current!=null)current.lost("Start Shizuku to reconnect");
         });
         Shizuku.addBinderReceivedListener(()->{retryAt=0;last="";Listener.wake();});

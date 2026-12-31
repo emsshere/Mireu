@@ -47,7 +47,8 @@ public class RpcChecks {
         assert delivery.reject();
         RpcProfile.Card fallback=delivery.select("home",home);
         assert fallback.data[1].equals("Browsing Roblox") && fallback.start==0;
-        for(int i=2;i<9;i++)assert fallback.data[i].isEmpty();
+        assert fallback.payload().length==10;
+        for(int i=2;i<fallback.data.length;i++)assert fallback.data[i].isEmpty();
         delivery.sent("home");
         assert !delivery.reject() && delivery.select("home",home)==null;
         assert delivery.select("new game",home)==home;
@@ -153,7 +154,78 @@ public class RpcChecks {
         RpcProfile.Card card=manga.render(2,"A","B","poster",14,0,"Manga $1","Tom","Delivery 4",9,72);
         assert card.type==2 && card.data[0].equals("My Mihon") && card.data[1].equals("Manga $1 — Tom");
         assert card.data[2].equals("Delivery 4 • 9/72") && card.start==0;
-        assert card.payload().length==9 && !card.data[8].isEmpty();
+        assert !RpcProfile.badgeActive(3,"browse/Search",true,false);
+        assert !RpcProfile.badgeActive(3,"Playing\nTitle",false,false);
+        assert RpcProfile.badgeActive(3,"Playing\nTitle",true,false);
+        assert RpcProfile.badgeActive(3,"Paused\nTitle",true,false);
+        assert !RpcProfile.badgeActive(4,"roblox/",false,false);
+        assert RpcProfile.badgeActive(4,"roblox/123",false,true);
+        RpcProfile robloxDefaults=RpcProfile.defaults(4);
+        RpcProfile.Card inGame=robloxDefaults.render(4,"Build an AI","","cover",1,0,"","","",0,0);
+        robloxDefaults.applyBadge(inGame,4,true,RpcProfile.ROBLOX_ICON);
+        String badgeAsset=new String(RpcProfile.gameLayout(inGame).payload()[8],StandardCharsets.UTF_8);
+        assert RpcProfile.link(badgeAsset) && badgeAsset.startsWith("https://play-lh.googleusercontent.com/");
+        assert badgeAsset.equals(RpcProfile.ROBLOX_ICON) && inGame.data[3].equals("cover");
+        assert !RpcProfile.badgeActive(2,"mihon/",false,false);
+        assert RpcProfile.badgeActive(2,"mihon/read/",false,false);
+        assert RpcProfile.badgeActive(2,"mihon/chapters/",false,false);
+        assert Policy.publisherCover("giegie",false,"");
+        assert !Policy.publisherCover("giegie",true,"");
+        assert !Policy.publisherCover("giegie",true,"explicit");
+        assert !Policy.publisherCover("giegie2",false,"");
+        assert Policy.retryChapterCover(true,true,false,10000);
+        assert !Policy.retryChapterCover(true,true,true,11000);
+        assert !Policy.retryChapterCover(false,true,false,12000);
+        RpcProfile chapterOptions=RpcProfile.defaults(2);
+        for(String url:new String[]{"",Policy.GIE_WEB,Policy.GIE_GLOBAL}){
+            RpcProfile.Card chapters=chapterOptions.render(2,"GieGie","Viewing chapters",url,0,0,"GieGie","","",0,0);
+            chapterOptions.applyBadge(chapters,2,true,RpcProfile.MIHON_ICON);
+            assert chapters.data[3].equals(url.isEmpty()?RpcProfile.MIHON_ICON:url);
+            assert chapters.data[8].equals(url.isEmpty()?"":RpcProfile.MIHON_ICON);
+        }
+        manga.applyBadge(card,2,true,RpcProfile.MIHON_ICON);
+        assert card.payload().length==10 && card.data[8].equals(RpcProfile.MIHON_ICON);
+        assert RpcProfile.validHover("") && RpcProfile.validHover("My badge");
+        assert !RpcProfile.validHover("x") && !RpcProfile.validHover("foo\nbar");
+        assert RpcProfile.validHover("🌈".repeat(32)) && !RpcProfile.validHover("🌈".repeat(33));
+        for(int i=0;i<5;i++){
+            assert !RpcProfile.badgeActive(i,"browse/Home",true,true);
+            if(i<2){
+                assert RpcProfile.badgeActive(i,"Playing\nDune",false,false);
+                assert RpcProfile.badgeActive(i,"Paused\nDune",false,false);
+            }
+            RpcProfile opts=RpcProfile.defaults(i);
+            RpcProfile.Card activity=opts.render(i,"Title","Detail","cover",1,2,"","","",0,0);
+            opts.applyBadge(activity,i,true,"default");
+            assert activity.data[8].equals("default") && activity.data[9].equals(RpcProfile.APPS[i]);
+            opts.badgeUrl="https://example.com/image.png";opts.badgeText="My badge";
+            opts.applyBadge(activity,i,true,"default");
+            assert new String(activity.payload()[8],StandardCharsets.UTF_8).equals(opts.badgeUrl);
+            assert new String(activity.payload()[9],StandardCharsets.UTF_8).equals(opts.badgeText);
+            assert activity.data[3].equals("cover");
+            if(i==4){
+                RpcProfile.Card gameWithBadge=RpcProfile.gameLayout(activity);
+                assert gameWithBadge.data[8].equals(opts.badgeUrl) && gameWithBadge.data[9].equals(opts.badgeText);
+            }
+            opts.applyBadge(activity,i,false,"default");
+            assert activity.data[8].isEmpty() && activity.data[9].isEmpty();
+            opts.badge=false;
+            opts.applyBadge(activity,i,true,"default");
+            assert activity.data[8].isEmpty() && activity.data[9].isEmpty();
+        }
+        RpcProfile reader=RpcProfile.defaults(2);
+        RpcProfile.Card noArt=reader.render(2,"Book","Page 1","",0,0,"","","",0,0);
+        reader.applyBadge(noArt,2,true,RpcProfile.MIHON_ICON,true);
+        assert noArt.data[3].isEmpty() && noArt.data[8].equals(RpcProfile.MIHON_ICON);
+        reader.applyBadge(noArt,2,true,RpcProfile.MIHON_ICON);
+        assert noArt.data[3].equals(RpcProfile.MIHON_ICON) && noArt.data[8].isEmpty() && noArt.data[9].isEmpty();
+        reader.badgeUrl="https://example.com/custom.png";
+        reader.applyBadge(noArt,2,true,RpcProfile.MIHON_ICON);
+        assert noArt.data[8].equals(reader.badgeUrl);
+        reader.badgeUrl="http://example.org/insecure.png";reader.badgeText="a";
+        reader.applyBadge(card,2,true,RpcProfile.MIHON_ICON);
+        assert card.data[8].equals(RpcProfile.MIHON_ICON) && card.data[9].equals("Mihon");
+        System.out.println("Badge visibility, custom icons, hover labels and payload checks passed");
         for(int i=3;i<8;i++)assert new String(card.payload()[i],StandardCharsets.UTF_8).equals(manga.fields[i]);
         assert video.fields[0].equals("Powered by MireuRPC");
         video.fields[1]="{app} • {title}";video.fields[2]="{episode}";

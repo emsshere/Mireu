@@ -25,6 +25,17 @@ public class Checks {
         assert Policy.chapterCount(count);
     assert !Policy.chapterCount("Chapter 1") && !Policy.chapterCount("1 hoofdstuk extra");
     String longBook="The very long story of a journey through the mountains and forests to reach a distant city before the winter arrives";
+    String prose="29-year-old artist lives in a small village without a care in the world.";
+    assert !Policy.mangaHeading(prose,189,357,141,709,1536,2f);
+    assert !Policy.detailTitle("A paragraph from the synopsis",30,211,649,709,2f,false);
+    assert !Policy.detailTitle("In library",250,130,165,709,2f,true);
+    assert Policy.detailTitle("CigaCherry",244,291,211,709,2f,true);
+    assert Policy.detailTitle("Hirayasumi",108,103,205,709,2f,false);
+    assert Policy.mangaLookup("CigaCherry").equals("Cigarette & Cherry");
+    assert Policy.mangaCatalog("cigarettecherry")==102215 && Policy.mangaCatalog("hirayasumi")==132288;
+    assert Policy.mangaCatalog("hirayasumiextra")==0;
+    assert Policy.coverBackoff(1,true)==4000 && Policy.coverBackoff(3,true)==16000;
+    assert Policy.coverBackoff(9,true)==60000 && Policy.coverBackoff(1,false)==30000;
     assert Policy.mangaHeading(longBook,218,467,272,709,1536,2f);
     assert Policy.mangaHeading("BLAME!",220,395,52,709,1536,2f);
     assert !Policy.mangaHeading("Kinome, Soto, Minamito, Taboengine, Kokorori P, Moyazou (もや造), Asano, Yue Michitaka, zinbei, Nonomoto Mumumu, Haaam, Tabay",280,440,208,709,1536,2f);
@@ -130,6 +141,22 @@ public class Checks {
     assert Policy.chapterLabel("Cpt1") && Policy.chapterLabel("Ch. 2") && Policy.chapterLabel("Vol. 1 Ch. 4");
     assert !Policy.chapterLabel("Crueler Than Dead");
     Policy.mihon=true;
+    String mainCls="eu.kanade.tachiyomi.ui.main.MainActivity";
+    assert Policy.mihonMain("app.mihon",mainCls);
+    assert !Policy.mihonMain("other",mainCls) && !Policy.mihonMain("app.mihon",null);
+    String resumed="topResumedActivity=ActivityRecord{abc u0 app.mihon/"+mainCls+" t90}";
+    assert Policy.mihonResumed(resumed)==1;
+    assert Policy.mihonResumed(resumed.replace("topResumedActivity=","mResumedActivity: "))==1;
+    assert Policy.mihonResumed(resumed.replace("main.MainActivity","reader.ReaderActivity"))<0;
+    assert Policy.mihonResumed(resumed.replace("app.mihon","app.mihon.other"))<0;
+    assert Policy.mihonResumed("mResumedActivity: null")<0;
+    assert Policy.mihonResumed("history "+resumed)==0;
+    for(int bits=0;bits<64;bits++){
+        boolean show=Policy.allowMihonFallback((bits&1)!=0,(bits&2)!=0,(bits&4)!=0,
+            (bits&8)!=0,(bits&16)!=0,(bits&32)!=0);
+        assert show==(bits==39);
+    }
+    System.out.println("Mihon foreground and privacy fallback checks passed");
     assert Policy.allowed("app.mihon") && !Policy.allowed("com.stremio.one");
     assert Policy.locked(true,0) && Policy.locked(true,1) && !Policy.locked(true,2);
     assert Policy.pages("6 / 23")[0]==6 && Policy.pages("Pagina 5 van 23")[1]==23;
@@ -230,7 +257,7 @@ public class Checks {
             progressUpdates++;
         }
     }
-    assert progressUpdates==2;
+    assert progressUpdates==3;
     assert pages.readingDelay("p20",0,2539,"book A ch1",20)==1;
     assert pages.readingDelay("p20",0,2540,"book A ch1",20)==0;
     pages.markSent("p20",0,2540);pages.acknowledge(true,2550);
@@ -259,6 +286,12 @@ public class Checks {
         assert Policy.reconnectDelay(i,600001)==600001;
     }
     System.out.println("Discord recovery spacing and requested wait checks passed");
+    Delivery renewed=new Delivery();
+    renewed.markSent("mihon/read/",0,0);renewed.acknowledge(true,40);
+    assert renewed.mihonDelay("mihon/read/",0,19999)==-1;
+    assert renewed.mihonDelay("mihon/read/",0,20000)==0;
+    renewed.sdkWait(20000,5000,0);
+    assert renewed.mihonDelay("mihon/read/",0,20001)==4999;
     Delivery fast=new Delivery();
     long stamp=0;
     for(String screen:new String[]{"library","book","library","book","library","book"}){

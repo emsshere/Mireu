@@ -9,7 +9,7 @@ import org.json.JSONObject;
 // Resolve public channel details by video ID only. No account, title or search strings.
 final class YouTubeInfo {
     private static final Handler ui=new Handler(Looper.getMainLooper());
-    private static final ExecutorService executor=Executors.newFixedThreadPool(3);
+    private static final ExecutorService executor=Executors.newFixedThreadPool(5);
     private static Future<?> task;
     private static String current="";
     private static int generation;

@@ -40,7 +40,7 @@ public class Listener extends NotificationListenerService {
         public void run(){
             if(active!=Listener.this) return;
             check();
-            main.postDelayed(this,enabled?(Policy.mihon?(published?500:1000):watching!=null?600:1000):4000);
+            main.postDelayed(this,enabled?(Policy.mihon?(published?350:850):watching!=null?600:1000):4000);
         }
     };
     private boolean queued;
@@ -60,6 +60,7 @@ public class Listener extends NotificationListenerService {
         l.main.post(l.event);
         l.main.postDelayed(l.recheckMihon,160);
         l.main.postDelayed(l.recheckMihon,480);
+        l.main.postDelayed(l.recheckMihon,900);
     }
     static void mihonTap(){
         wake();
@@ -82,7 +83,17 @@ public class Listener extends NotificationListenerService {
             // from a replaced controller cannot publish a stale state.
             main.removeCallbacks(event);queued=true;main.post(event);
         }
-        public void onMetadataChanged(MediaMetadata m){wake();}
+        private void sourceChanged(){
+            if(active==Listener.this && enabled && Policy.youtube){
+                tube.source.clear();
+                wake();
+            }
+        }
+        public void onExtrasChanged(Bundle b){sourceChanged();}
+        public void onQueueChanged(java.util.List<MediaSession.QueueItem> queue){sourceChanged();}
+        public void onMetadataChanged(MediaMetadata m){
+            if(Policy.youtube)sourceChanged();else wake();
+        }
         public void onSessionDestroyed(){watch(null);wake();}
     };
     private void watch(MediaController next){
@@ -117,6 +128,7 @@ public class Listener extends NotificationListenerService {
         browsing.reset();
         if(Policy.roblox){PhoneDetection.stop();Roblox.leave();}
         if(Policy.youtube)tube.forget();
+        MihonAssist.stop();
         active=null;
         reset("Playback listener disconnected");
         ComponentName name=new ComponentName(this,Listener.class);
@@ -171,7 +183,7 @@ public class Listener extends NotificationListenerService {
         else delivery.acknowledge(outcome==1,SystemClock.elapsedRealtime());
         result=outcome==1?"Discord SDK accepted • "+submittedState+(Policy.roblox && gameDelivery.textOnly()?" • text only":"")+" • "+
             Math.max(0,SystemClock.elapsedRealtime()-submittedAt)+" ms":outcome==-3?"Waiting for Discord":"Temporary Discord error • retrying…";
-        if(outcome!=1)wake();
+        if(outcome!=1 || (Policy.youtube && active.tube.waitingArt))wake();
     }
     static void privacyChanged(){
         if(!Policy.mihon)return;
@@ -209,7 +221,7 @@ public class Listener extends NotificationListenerService {
     }
     static void stopSharing() {
         Roblox.stop();
-        PhoneDetection.stop();
+        PhoneDetection.stop();MihonAssist.stop();
         enabled=false;privacyReason="";readingTime.clear();
         MihonReader.route();
         if(Policy.youtube){
@@ -292,6 +304,9 @@ public class Listener extends NotificationListenerService {
         boolean browsingNow=key.startsWith("browse/") ||
             (snap!=null && snap.name.isEmpty() && !snap.reading && !snap.detail) ||
             (Policy.roblox && PhoneDetection.browsing && Roblox.name.isEmpty());
+        // Decide from the detected session before custom labels or game layout change the card.
+        boolean badgeActive=!browsingNow && RpcProfile.badgeActive(app,key,tube.confirmed,!Roblox.name.isEmpty());
+        r.applyBadge(card,app,badgeActive,Studio.badgeIcon(app));
         if(browsingNow){
             RpcProfile.browsingButton(card);
             buttonNote=card.data[4];
@@ -322,6 +337,11 @@ public class Listener extends NotificationListenerService {
             Policy.youtube && card.data[3].startsWith("https://i.ytimg.com/vi/")):
             delivery.readingDelay(key,card.start,now,chapter,snap.page);
         if(delivery.hold(now)==0 && delivery.stalled() && Bridge.recover()) return;
+        if(Policy.youtube){
+            tube.waitingArt=wait>0 && card.data[3].startsWith("https://i.ytimg.com/vi/");
+            if(wait==0 && !browsingNow)tube.thumb.submitting(card.data[3],SystemClock.elapsedRealtime());
+            if(!browsingNow)thumbnailNote+=tube.thumb.timing();
+        }
         if(wait>0){
             if(delivery.hold(now)==0 && wait>1500)result="Update queued • retrying shortly";
             main.postDelayed(due,wait);
@@ -349,6 +369,25 @@ public class Listener extends NotificationListenerService {
     private final TubePlayer tube=new TubePlayer();
     private final class TubePlayer {
         final VideoSource source=new VideoSource();
+        final YouTube.Thumbnail thumb=new YouTube.Thumbnail();
+        boolean waitingArt;
+        String nextItem="";
+        void observe(String signature,long now){
+            if(!signature.equals(nextItem)){
+                nextItem=signature;thumb.begin(now);waitingArt=false;
+            }
+        }
+        // Only called after package, playback, screen and advertisement checks.
+        void prepare(String name,String by,long len,String vid,boolean paused,boolean live){
+            if(paused || live || !vid.isEmpty() || by.isEmpty() || len<=0){
+                AutoVideo.cancel();return;
+            }
+            RpcProfile opts=Studio.load(Listener.this,3);
+            if(YouTube.prefetch(!paused,live,vid,by,len,opts)
+                && VideoLink.match(name,by).isEmpty() && VideoLink.saved(Listener.this,name,by).isEmpty())
+                AutoVideo.match(name,by,len);
+            else AutoVideo.cancel();
+        }
         final YouTube.Continuation continuity=new YouTube.Continuation();
         final YouTube.Autoplay autoplay=new YouTube.Autoplay();
         MediaSession.Token confirmedSession,pendingSession;
@@ -362,6 +401,7 @@ public class Listener extends NotificationListenerService {
         long candidateAt,browseStart;
         boolean confirmed,wasLive;
         void forget(){
+            waitingArt=false;nextItem="";thumb.begin(-1);
             autoplay.clear();continuity.clear();pendingSession=confirmedSession=null;confirmedLength=0;confirmedBy="";missingSince=-1;
             AutoVideo.cancel();YouTubeInfo.clear();buttonNote=thumbnailNote="";
             video=channel=creator=lastName=lastPkg=lastId=candidate=line="";
@@ -371,6 +411,7 @@ public class Listener extends NotificationListenerService {
             // Keep the session anchor while removing the previous item's details and pending lookups.
             if(published || !status.equals(why)){
                 AutoVideo.cancel();YouTubeInfo.clear();buttonNote=thumbnailNote="";
+                waitingArt=false;
                 video=channel=creator="";
                 reset(why);result=why;
             }
@@ -478,8 +519,14 @@ public class Listener extends NotificationListenerService {
                 if(!media.getSessionToken().equals(pendingSession)){
                     autoplay.clear();pendingSession=media.getSessionToken();
                 }
+                if(eligible)observe(signature,now);
                 if(!autoplay.ready(signature+"\n"+by,now,eligible)){
                     between(paused?"Background playback paused":eligible?"Checking next video":"Waiting for a regular video");
+                    if(eligible){
+                        prepare(name,by,len,vid,paused,live);
+                        main.removeCallbacks(due);
+                        main.postDelayed(due,autoplay.remaining(now));
+                    }
                     return;
                 }
                 candidate=signature;candidateAt=now;confirmedBy="";
@@ -494,8 +541,10 @@ public class Listener extends NotificationListenerService {
                 if(!signature.equals(candidate) || (confirmed && !same)){
                     forget();reset("Checking video");candidate=signature;candidateAt=now;
                 }
+                observe(signature,now);
                 if(!same && (now-candidateAt<360 || YouTubeScreen.checked<=candidateAt)){
-                    main.removeCallbacks(due);main.postDelayed(due,400);return;
+                    prepare(name,by,len,vid,paused,live);
+                    main.removeCallbacks(due);main.postDelayed(due,Math.max(80,candidateAt+360-now));return;
                 }
             }
             autoplay.clear();
@@ -537,6 +586,12 @@ public class Listener extends NotificationListenerService {
             thumbnailNote=!opts.fields[3].isEmpty()?"Custom image selected":!opts.thumbnail?"Disabled in YouTube artwork settings":
                 !saved.isEmpty()?"Saved verified link":!manual.isEmpty() && manual.equals(vid)?"YouTube URL from verified link":auto?AutoVideo.message():!vid.isEmpty()?"YouTube URL from player":
                 art!=null?"Local image only • video ID missing":"No video ID supplied";
+            boolean wantsArt=opts.thumbnail && opts.fields[3].isEmpty();
+            thumb.resolved(wantsArt?YouTube.thumbnail(vid):"",SystemClock.elapsedRealtime());
+            long grace=thumb.waitForArt(now,wantsArt && auto && AutoVideo.resolving(),!published && !paused);
+            if(grace>0){
+                main.removeCallbacks(due);main.postDelayed(due,grace);return;
+            }
             long[] times=Policy.times(paused || live || p.getPosition()<0,System.currentTimeMillis(),position,len,rate);
             dispatch((paused?"Paused":"Playing")+"\n"+name+"\n"+signature+"/"+status+"/"+rate,name,subtitle,YouTube.artwork(vid,opts.thumbnail),times[0],times[1],now);
         }
@@ -550,7 +605,7 @@ public class Listener extends NotificationListenerService {
                     fail(missing.isEmpty()?"Discord disconnected":missing);
                     return;
                 }
-                if(action==Policy.Connection.WAIT){if(Policy.roblox)PhoneDetection.background();return;}
+                if(action==Policy.Connection.WAIT){MihonAssist.stop();if(Policy.roblox)PhoneDetection.background();return;}
             }
             if(Policy.roblox){
                 if(!enabled)return;
@@ -576,6 +631,19 @@ public class Listener extends NotificationListenerService {
             if(Policy.mihon){
                 if(!enabled)return;
                 MihonReader.Snapshot snap=MihonReader.read();
+                boolean fallback=false;
+                boolean libraryVisible=snap!=null && snap.name.isEmpty() && !snap.reading && !snap.detail;
+                boolean missing=snap==null && MihonReader.canConfirmLibrary();
+                // Warm usage evidence during browsing. Never hold a title on a missing root.
+                if(missing || libraryVisible)browsing.poll(this);
+                else browsing.reset();
+                if(missing){
+                    if(browsing.recentMain() || MihonAssist.check(this)){
+                        snap=new MihonReader.Snapshot();
+                        fallback=true;
+                    }
+                }else MihonAssist.stop();
+                if(snap==null || !snap.detail || snap.name.isEmpty())MangaCover.leaveChapters();
                 if(snap==null){reset("Open Mihon");result="Open Mihon to share • tap the reader for chapter details";return;}
                 art=null;
                 boolean library=snap.name.isEmpty() && !snap.reading && !snap.detail;
@@ -586,7 +654,7 @@ public class Listener extends NotificationListenerService {
                 boolean filter=getSharedPreferences("mihonPrivacy",MODE_PRIVATE).getBoolean("hideExplicit",false);
                 boolean flagged=filter && snap.flagged();
                 if(flagged)MangaCover.clear();
-                String image=snap.name.isEmpty() || flagged?"":MangaCover.get(snap.name,filter);
+                String image=snap.name.isEmpty() || flagged?"":MangaCover.get(snap.name,filter,snap.detail);
                 String rating=MangaCover.ratingFor(snap.name);
                 if(Policy.privateManga(filter,library,flagged,rating)){
                     reset("Private");
@@ -596,7 +664,7 @@ public class Listener extends NotificationListenerService {
                     return;
                 }
                 privacyReason="";
-                lastReader=library?"Mihon detected • library or hidden reader controls":
+                lastReader=fallback?"Mihon foreground confirmed • browsing only":library?"Mihon detected • library or hidden reader controls":
                     snap.detail?"Chapter list detected":("Reader detected • "+(snap.name.isEmpty()?"title hidden":"title found")
                         +" • "+(snap.chapter.isEmpty()?"chapter hidden":"chapter found")
                         +" • "+(snap.total>0?"page counter found":"page counter hidden"));
@@ -610,7 +678,7 @@ public class Listener extends NotificationListenerService {
                 long since=readingTime.update(snap.name,!library && !snap.detail,stamp,System.currentTimeMillis());
                 if(!snap.name.isEmpty())title=Policy.credit(snap.name,MangaCover.author);
                 // Only rendered fields and the visible timer count as changes.
-                dispatch(snap.reading && !snap.detail && !snap.name.isEmpty()?"mihon/read/":"mihon/",
+                dispatch(snap.reading && !snap.detail && !snap.name.isEmpty()?"mihon/read/":snap.detail && !snap.name.isEmpty()?"mihon/chapters/":"mihon/",
                     title,subtitle,image,since,0,stamp,snap);
                 return;
             }

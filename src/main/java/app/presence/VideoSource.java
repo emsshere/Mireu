@@ -50,7 +50,7 @@ final class VideoSource {
         }catch(RuntimeException ignored){}
         if(!ids.isEmpty() || shorts){clearCached();return result();}
         String key=name+"\n"+by+"\n"+duration+"\n"+playback.getActiveQueueItemId();
-        if(key.equals(cacheName) && media.getSessionToken().equals(token) && now-checked<4000)return cacheId;
+        if(key.equals(cacheName) && media.getSessionToken().equals(token) && YouTube.reuseSource(cacheId,now-checked))return cacheId;
         try{
             description(data.getDescription());
             extras(playback.getExtras());

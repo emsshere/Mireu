@@ -16,7 +16,8 @@ public final class MihonReader extends AccessibilityService {
     private static boolean reader;
     private static String flaggedBook="";
     private static String book="",chapter="";
-    private static int window=-1,previousTotal;
+    private static int window=-1,previousTotal,previousPage;
+    private static long pageAt;
     static final class Snapshot {
         String name="",chapter="",category="";
         boolean detail,reading;
@@ -43,7 +44,7 @@ public final class MihonReader extends AccessibilityService {
         tappedBook=recentTitle();tapped=name;
         tappedUntil=android.os.SystemClock.elapsedRealtime()+12000;
     }
-    private static void resetWindow(){reader=false;book=chapter="";window=-1;previousTotal=0;}
+    private static void resetWindow(){reader=false;book=chapter="";window=-1;previousTotal=previousPage=0;}
     static void clear(){
         flaggedBook="";openingWindow=-1;openingUntil=awayUntil=0;
         tapped=tappedBook="";tappedUntil=0;resetWindow();pendingTitle="";pendingUntil=0;
@@ -124,8 +125,8 @@ public final class MihonReader extends AccessibilityService {
             if(cls.endsWith("ReaderActivity")){
                 openingWindow=e.getWindowId();
                 openingUntil=now()+5000;
-            }else if(cls.endsWith("MainActivity") && reader && openingWindow<0){
-                resetWindow();
+            }else if(cls.endsWith("MainActivity") && (reader || openingWindow>=0)){
+                openingWindow=-1;openingUntil=0;resetWindow();
                 pendingTitle="";pendingUntil=0;
             }
             Listener.mihonWindow();
@@ -138,7 +139,7 @@ public final class MihonReader extends AccessibilityService {
     private static final class Label {
         final String text;
         final Rect bounds;
-        boolean wrapped;
+        boolean wrapped,action;
         Label(String value,Rect r){text=value;bounds=r;}
     }
     private final ArrayList<Label> labels=new ArrayList<>();
@@ -186,11 +187,17 @@ public final class MihonReader extends AccessibilityService {
                 if(raw.indexOf('\n')>=0 && r.height()>=getResources().getDisplayMetrics().density*48
                         && !raw.matches("(?is).*(?:[•·]|\\d+ +(?:hoofdstuk(?:ken)?|chapters?)).*")){
                     String joined=Policy.mangaText(raw);
-                    if(!joined.isEmpty()){Label line=new Label(joined,r);line.wrapped=true;labels.add(line);}
+                    if(!joined.isEmpty()){
+                        Label line=new Label(joined,r);line.wrapped=true;
+                        line.action=node.isClickable() && node.isLongClickable();labels.add(line);
+                    }
                 }
                 for(String part:raw.split("\n")){
                     String text=Policy.mangaText(part);
-                    if(!text.isEmpty())labels.add(new Label(text,r));
+                    if(!text.isEmpty()){
+                        Label line=new Label(text,r);
+                        line.action=node.isClickable() && node.isLongClickable();labels.add(line);
+                    }
                 }
             }
         }
@@ -199,13 +206,21 @@ public final class MihonReader extends AccessibilityService {
             if(child!=null){try{scan(child,depth+1,insideTab);}finally{child.recycle();}}
         }
     }
+    private static boolean missingRoot;
+    static boolean canConfirmLibrary(){
+        return Policy.allowMihonFallback(missingRoot,service!=null && Listener.enabled && Policy.mihon,
+            service!=null && Browsing.enabled(service),
+            service==null || service.getSharedPreferences("mihonPrivacy",0).getBoolean("hideExplicit",false),
+            reader || now()<openingUntil || !book.isEmpty(),true);
+    }
     static Snapshot read(){
+        missingRoot=false;
         MihonReader s=service;
         if(s==null || !Listener.enabled || !Policy.mihon)return null;
         if(!s.getSystemService(PowerManager.class).isInteractive() ||
             s.getSystemService(KeyguardManager.class).isKeyguardLocked()){clear();return null;}
         AccessibilityNodeInfo root=s.getRootInActiveWindow();
-        if(root==null)return null;
+        if(root==null){missingRoot=true;return null;}
         try{
             // Stop sharing immediately off-app. Keep only a short in-memory
             // handoff so returning to a hidden toolbar can restore the same book.
@@ -227,6 +242,14 @@ public final class MihonReader extends AccessibilityService {
             return s.parse(screen);
         }finally{s.labels.clear();s.libraryScreen=null;s.selectedTab=null;root.recycle();}
     }
+    private static boolean heading(Label l,Rect screen,float dp,Label old){
+        Rect r=l.bounds;
+        int top=r.top-screen.top;
+        if(top>screen.height()*.33 || r.height()<dp*21)return false;
+        if(!Policy.detailTitle(l.text,r.left-screen.left,top,r.width(),screen.width(),dp,l.action)
+            || !Policy.mangaHeading(l.text,top,r.centerX()-screen.left,r.height(),screen.width(),screen.height(),dp))return false;
+        return old==null || Policy.preferHeading(r.top,r.height(),old.bounds.top,old.bounds.height());
+    }
     private Snapshot parse(Rect screen){
         Snapshot out=new Snapshot();
         labels.sort(Comparator.comparingInt((Label l)->l.bounds.top).thenComparingInt(l->l.bounds.left));
@@ -243,8 +266,7 @@ public final class MihonReader extends AccessibilityService {
             Rect r=l.bounds;
             int x=r.centerX()-screen.left,y=r.centerY()-screen.top;
             if(l.wrapped){
-                if(Policy.mangaHeading(t,r.top-screen.top,x,r.height(),w,h,dp)
-                        && (mainTitle==null || Policy.preferHeading(r.top,r.height(),mainTitle.bounds.top,mainTitle.bounds.height())))mainTitle=l;
+                if(heading(l,screen,dp,mainTitle))mainTitle=l;
                 continue;
             }
             if(Policy.chapterCount(t)){list=true;continue;}
@@ -258,22 +280,24 @@ public final class MihonReader extends AccessibilityService {
                 continue;
             }
             if(skipNeighbor){skipNeighbor=false;continue;}
-            if(y<dp*126 && !Policy.creatorList(t) && !t.matches("[0-9]+") && !header.contains(t))header.add(t);
-            if(Policy.chapterLabel(t)){chapterRow=true;continue;}
-            if(Policy.mangaHeading(t,r.top-screen.top,x,r.height(),w,h,dp)
-                    && (mainTitle==null || Policy.preferHeading(r.top,r.height(),mainTitle.bounds.top,mainTitle.bounds.height())))mainTitle=l;
+            boolean chapterLine=Policy.chapterLabel(t);
+            if(y<dp*126 && !Policy.creatorList(t) && (chapterLine || Policy.plausibleMangaTitle(t))
+                    && !header.contains(t))header.add(t);
+            if(chapterLine){chapterRow=true;continue;}
+            if(heading(l,screen,dp,mainTitle))mainTitle=l;
         }
         out.localFlag=source || explicit;
         if(library){
             if(libraryHeading && !ambiguous && selectedTab!=null)out.category=selectedTab;
             clear();return out;
         }
-        if(list || (source && mainTitle!=null && !reader && out.total==0)){
+        if(list || ((source || chapterRow) && mainTitle!=null && !reader && out.total==0
+                && (source || mainTitle.action) && window!=openingWindow)){
             reader=false;chapter="";previousTotal=0;
             if(mainTitle!=null){
                 String heading=mainTitle.text;
-                if(!heading.endsWith("…") || book.isEmpty() || !book.startsWith(heading.substring(0,heading.length()-1)))
-                    book=heading;
+                if(!book.equalsIgnoreCase(heading)){tapped=tappedBook="";tappedUntil=0;}
+                book=heading;
             }
             if(out.localFlag && !book.isEmpty())flaggedBook=book;
             rememberTitle();
@@ -301,6 +325,7 @@ public final class MihonReader extends AccessibilityService {
         reader=true;out.reading=true;
         if(book.isEmpty())book=recentTitle();
         pendingTitle="";pendingUntil=0;
+        String beforeChapter=chapter;
         if(previousTotal>0 && out.total>0 && previousTotal!=out.total)chapter="";
         if(!book.isEmpty() && book.equals(tappedBook) && android.os.SystemClock.elapsedRealtime()<tappedUntil)
             chapter=tapped;
@@ -312,14 +337,21 @@ public final class MihonReader extends AccessibilityService {
             if(header.size()==2 || Policy.chapterLabel(next))chapter=next;
         }else if(header.size()==1 && Policy.chapterLabel(header.get(0))){
             chapter=header.get(0);
-        }else if(header.size()==2 && !Policy.chapterLabel(header.get(0)) &&
-                book.isEmpty()){
+        }else if(header.size()==2 && !Policy.chapterLabel(header.get(0))
+                && Policy.plausibleMangaTitle(header.get(0))
+                && (book.isEmpty() || Policy.chapterLabel(header.get(1)))){
+            // A visible reader toolbar is stronger evidence than a carried list title.
+            if(!book.equalsIgnoreCase(header.get(0)))previousTotal=previousPage=0;
             book=header.get(0);chapter=header.get(1);
         }else if(header.size()==2 && Policy.chapterLabel(header.get(1))){
-            // An overlay or a truncated toolbar title must not replace the list cover.
+            // A chapter-only overlay should not replace the series title.
             chapter=header.get(1);
         }
-        if(out.total>0)previousTotal=out.total;
+        if(out.total>0){
+            previousTotal=out.total;previousPage=out.page;pageAt=now();
+        }else if(previousTotal>0 && now()-pageAt<800 && chapter.equals(beforeChapter)){
+            out.total=previousTotal;out.page=previousPage;
+        }else previousPage=previousTotal=0;
         if(book.isEmpty())return out;
         if(out.localFlag)flaggedBook=book;
         out.name=book;out.chapter=chapter;

@@ -28,6 +28,8 @@ final class Studio {
             r.creator=p.getBoolean("ytCreator",true);
             r.thumbnail=p.getBoolean("ytThumbnail",true);
         }
+        r.badgeUrl=p.getString("badgeUrl","");
+        r.badgeText=p.getString("badgeText","");
         r.time=p.getBoolean("time",true);r.badge=p.getBoolean("badge",true);
         return r;
     }
@@ -43,10 +45,10 @@ final class Studio {
     final Switch hideExplicit,shareCategory;
     final SharedPreferences privacy;
     final Button editMode,viewMode;
-    final TextView hint;
+    final TextView hint,addButton;
+    final TypeIcon typeEye;
     final LinearLayout settingsPanel;
     private ScrollView sideSettings,previewPane;
-    final TypeIcon typeIcon;
     boolean editing=true;
     Sheet sheet;
     void focusError(int i){edit(Policy.studioSection(i),i);}
@@ -62,7 +64,12 @@ final class Studio {
     final TextView heading,title,sub,branding,clock,warning,caption;
     final ImageView cover;
     final FrameLayout artBox;
-    final TextView badgePreview;
+    final ImageView badgePreview;
+    final TouchDelegate badgeTouch;
+    final LinearLayout stamps;
+    final TextView elapsed,totalTime;
+    String badgeUrl="",badgeText="",requestedBadge="";
+    int badgeRequest;
     final ProgressBar progress;
     final Button save;
     final String[] examples;
@@ -303,7 +310,7 @@ final class Studio {
         LinearLayout modes=a.box(true);a.add(root,modes,8);a.pad(modes,3,3);modes.setBaselineAligned(false);
         modes.setBackground(a.shape(Main.PANEL,16,Main.LINE));
         editMode=chip(modes,"Edit presence",0);viewMode=chip(modes,"View preview",0);
-        editMode.setOnClickListener(v->{editing=true;refresh();});
+        editMode.setOnClickListener(v->{editing=true;example=0;refresh();});
         viewMode.setOnClickListener(v->{editing=false;refresh();});
         ScrollView scroll=new ScrollView(a);
         if(a.layout.split){
@@ -318,30 +325,42 @@ final class Studio {
         LinearLayout content=a.box(false);scroll.addView(content);a.pad(content,0,9);
         LinearLayout card=a.box(false);a.add(content,card,0);a.pad(card,14,13);
         card.setBackground(a.shape(0xff1e1f22,17,0xff34353a));
-        LinearLayout lead=a.box(true);a.add(card,lead,0);
-        typeIcon=new TypeIcon(a);a.put(lead,typeIcon,44,44,0,0);
-        typeIcon.setOnClickListener(v->chooseType());
-        heading=a.text("",14,0xffeeeeef,true);shorten(heading,3);
-        heading.setGravity(Gravity.CENTER_VERTICAL);a.put(lead,heading,0,-2,1,0);
+        LinearLayout header=a.box(true);a.add(card,header,0);
+        typeEye=new TypeIcon(a);a.touch(typeEye,0,16,0);
+        typeEye.setFocusable(true);
+        typeEye.setOnClickListener(v->chooseType());
+        a.put(header,typeEye,36,36,0,0);
+        heading=a.text("",13,0xffeeeeef,false);a.put(header,heading,0,-2,1,0);shorten(heading,2);
         heading.setOnClickListener(v->{if(RpcProfile.promoteTitle(app,type) || (app==4 && type==1 && example==0))chooseType();else edit(0,0);});
-        LinearLayout body=a.box(true);a.add(card,body,8);
+        LinearLayout body=a.box(true);a.add(card,body,10);
         cover=new ImageView(a);cover.setBackground(a.shape(0xff101523,10,0));cover.setClipToOutline(true);
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        artBox=new FrameLayout(a);a.put(body,artBox,66,66,0,0);
-        artBox.addView(cover,new FrameLayout.LayoutParams(a.dp(66),a.dp(66)));
-        badgePreview=a.text("み",14,0xff135c94,true);badgePreview.setGravity(Gravity.CENTER);
-        badgePreview.setBackground(a.shape(Main.WHITE,15,0xff1e1f22));
-        artBox.addView(badgePreview,new FrameLayout.LayoutParams(a.dp(25),a.dp(25),Gravity.END|Gravity.BOTTOM));
+        artBox=new FrameLayout(a);a.put(body,artBox,68,68,0,0);
+        artBox.addView(cover,new FrameLayout.LayoutParams(a.dp(64),a.dp(64)));
+        badgePreview=a.appIcon(app,24);
+        badgePreview.setBackground(a.shape(0xff1e1f22,14,0));
+        badgePreview.setClipToOutline(true);
+        badgePreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        a.pad(badgePreview,2,2);
+        badgePreview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        badgePreview.setOnClickListener(v->editBadge());
+        artBox.addView(badgePreview,new FrameLayout.LayoutParams(a.dp(24),a.dp(24),Gravity.END|Gravity.BOTTOM));
+        // A larger touch target keeps the badge tappable while leaving cover editing available.
+        boolean rtl=a.getResources().getConfiguration().getLayoutDirection()==View.LAYOUT_DIRECTION_RTL;
+        badgeTouch=new TouchDelegate(new Rect(rtl?0:a.dp(28),a.dp(28),rtl?a.dp(40):a.dp(68),a.dp(68)),badgePreview);
         LinearLayout meta=a.box(false);a.put(body,meta,0,-2,1,0);
 
-        title=a.label(meta,"",16,0xfff2f3f5,true,0);shorten(title,2);
-        sub=a.label(meta,"",13,0xffdbdee1,false,3);shorten(sub,3);
+        title=a.label(meta,"",15,0xfff2f3f5,true,0);shorten(title,2);
+        sub=a.label(meta,"",13,0xffdbdee1,false,3);shorten(sub,2);
         branding=a.label(meta,"",13,0xffdbdee1,false,3);shorten(branding,2);
         clock=a.label(meta,"",13,0xff64d58c,true,4);
         progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(0xff7983ff));
-        a.put(card,progress,-1,8,0,9);
-        LinearLayout buttons=a.box(false);a.add(card,buttons,0);buttons.setPadding(0,a.dp(2),0,0);
+        a.put(card,progress,-1,6,0,9);
+        stamps=a.box(true);a.add(card,stamps,2);
+        elapsed=a.text("",12,0xffb5bac1,false);totalTime=a.text("",12,0xffb5bac1,false);
+        a.put(stamps,elapsed,0,-2,1,0);a.put(stamps,totalTime,-2,-2,0,0);
+        LinearLayout buttons=a.box(false);a.add(card,buttons,0);
         for(int i=0;i<2;i++){
             int n=i;
             actions[i]=chip(buttons,"",-1);
@@ -351,6 +370,10 @@ final class Studio {
                 if(RpcProfile.link(url))open(a,url);
             });
         }
+        addButton=a.label(buttons,"＋",22,Main.LILAC,true,4);
+        addButton.setContentDescription("Add custom buttons");
+        addButton.setGravity(Gravity.CENTER);addButton.setMinHeight(a.dp(44));
+        addButton.setFocusable(true);addButton.setOnClickListener(v->edit(4,-1));
         warning=a.label(content,"",13,0xffffabb6,false,6);
         warning.setOnClickListener(v->{
             for(int i=0;i<8;i++)if(errors[i].getVisibility()==View.VISIBLE){
@@ -372,7 +395,7 @@ final class Studio {
         time=toggle("Show time and progress");
         if(app==3)ytCreator=toggle("Show creator name");
         ytThumb=toggle(app==4?"Show experience artwork":app==3?"Show video thumbnail":"Show cover artwork");
-        badge=toggle("Show Mihon badge");if(app!=2)badge.setVisibility(View.GONE);
+        badge=toggle(app==3?"Show badge during YouTube playback":"Show "+RpcProfile.APPS[app]+" badge");
         for(int i=0;i<5;i++){panels[i]=a.box(false);a.pad(panels[i],0,6);}
         String[] labels={"Display name","Activity title","Subtitle"};
         for(int i=0;i<3;i++){
@@ -410,7 +433,6 @@ final class Studio {
             field(i+1,"Website link","example.com");
         }
         a.label(box,"Links can reveal the original title or creator, even with custom text.",13,Main.SOFT,false,6);
-        a.button(box,"Edit custom buttons   ›",0xff273449,Main.LILAC,10).setOnClickListener(v->edit(4,-1));
         form=settingsPanel;
         privacy=a.getSharedPreferences("mihonPrivacy",0);
         if(app==2){
@@ -439,7 +461,7 @@ final class Studio {
         a.touch(b,0xff383a40,9,0);shorten(b,1);
         b.setGravity(Gravity.CENTER);b.setIncludeFontPadding(false);b.setMinHeight(0);b.setMinimumHeight(0);
         b.setAutoSizeTextTypeUniformWithConfiguration(11,width>0?13:14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        a.put(parent,b,width,width<0?42:48,width==0?1:0,width<0?6:0);
+        a.put(parent,b,width,width<0?40:48,width==0?1:0,width<0?8:0);
         return b;
     }
     CheckBox toggle(String text){
@@ -494,6 +516,7 @@ final class Studio {
     }
     void populate(RpcProfile r){
         ready=false;type=app==3?0:r.type;
+        badgeUrl=r.badgeUrl;badgeText=r.badgeText;
         if(app==3){
             ytCreator.setChecked(r.creator);
         }
@@ -503,6 +526,7 @@ final class Studio {
     }
     RpcProfile draft(){
         RpcProfile r=new RpcProfile();r.type=type;
+        r.badgeUrl=badgeUrl;r.badgeText=badgeText;
         for(int i=0;i<8;i++)r.fields[i]=fields[i].getText().toString().trim();
         if(app==3){
             r.creator=ytCreator.isChecked();
@@ -530,17 +554,13 @@ final class Studio {
         a.touch(viewMode,!editing?0xff193936:0,13,!editing?0xff36766a:0);
         editMode.setTextColor(editing?Main.MINT:Main.SOFT);viewMode.setTextColor(!editing?Main.MINT:Main.SOFT);
         editMode.setSelected(editing);viewMode.setSelected(!editing);
-        typeIcon.setVisibility(editing?View.VISIBLE:View.GONE);
-        typeIcon.kind=type;typeIcon.invalidate();
-        typeIcon.setContentDescription(app==3?"Watching, fixed for YouTube":"Change activity type, "+RpcProfile.TYPES[type]);
         for(View item:new View[]{heading,title,sub,branding,artBox}){
             item.setClickable(editing);item.setFocusable(editing);
         }
         for(TextView line:new TextView[]{heading,title,sub,branding}){
-            line.setMinHeight(editing?a.dp(line==heading?42:32):0);
+            line.setMinHeight(editing?a.dp(21):0);
             line.setGravity(Gravity.CENTER_VERTICAL);
         }
-        heading.setPadding(editing?a.dp(10):0,0,0,0);
         artBox.setContentDescription(editing?"Edit artwork":"Artwork");
         warning.setText(err+"  ›");warning.setVisibility(err.isEmpty()?View.GONE:View.VISIBLE);
         if(save.getTag()==null || save.isEnabled()!=err.isEmpty()){
@@ -568,6 +588,10 @@ final class Studio {
         }
         RpcProfile.Card card=r.render(app,t,s,"",1,2,book,author,read?"Vol.01 Ch.001":"",read?9:0,read?72:0,
             app<2 && example==1?"Adventure · Drama · Sci-Fi":"");
+        // Preview the selected example even when the editor has no live media session.
+        boolean activeExample=app==4 ? example==0 : !browse;
+        boolean sampleCover=manga && !browse && r.thumbnail;
+        r.applyBadge(card,app,activeExample,badgeIcon(app),sampleCover);
         if(browse)RpcProfile.browsingButton(card);
         else if(app==4){
             if(example==0)r.experienceButton(card,"https://www.roblox.com/games/189707");
@@ -587,8 +611,11 @@ final class Studio {
         String[] data=card.data;
         caption.setVisibility(editing?View.GONE:View.VISIBLE);
         caption.setText("Preview  •  "+examples[example]+"  ▾");
-        hint.setText(editing?"Tap the name, text, artwork or buttons to edit.":
+        hint.setText(editing?"Tap the text, artwork, badge or buttons to edit.":
             (now==null?"Example":"Current video")+(!data[4].isEmpty() || !data[6].isEmpty()?" · Tap a button to open its link.":""));
+        typeEye.setVisibility(editing && app!=3?View.VISIBLE:View.GONE);
+        typeEye.setContentDescription("Change activity type, "+RpcProfile.TYPES[type]);
+        addButton.setVisibility(editing && data[4].isEmpty() && data[6].isEmpty()?View.VISIBLE:View.GONE);
         heading.setContentDescription(editing?(playing?"Change activity type":"Edit display name, "+data[0]):null);
         title.setContentDescription(editing?"Edit activity title, "+(playing?data[0]:data[1]):null);
         sub.setContentDescription(editing?"Edit subtitle, "+(playing?data[1]:data[2]):null);
@@ -599,15 +626,23 @@ final class Studio {
         sub.setText(editing && second.isEmpty()?"+ Add subtitle":second);
         sub.setVisibility(!editing && second.isEmpty()?View.GONE:View.VISIBLE);
         branding.setText(playing?data[2]:"");
-        branding.setVisibility(playing?View.VISIBLE:View.GONE);
-        progress.setVisibility(app!=4 && !(app==3 && example==1) && !playing && !browse && !manga && r.time?View.VISIBLE:View.GONE);progress.setProgress(example==1?8:30);
-        if(now!=null && Listener.duration>0)progress.setProgress((int)Math.min(100,100L*Listener.position/Listener.duration));
-        clock.setText(app==4?"◷  04:32":playing||read?"◷  04:32":browse?"◷  02:15":example==1?"12:08   /   2:35:00":"07:15   /   24:29");
-        if(sampleVideo)clock.setText("00:06   /   00:19");
-        if(now!=null)clock.setText(previewClock(Listener.position)+(Listener.duration>0?"   /   "+previewClock(Listener.duration):""));
-        clock.setVisibility(r.time && !((manga || app==3)&&example==1)?View.VISIBLE:View.GONE);
-        badgePreview.setVisibility(manga && r.badge?View.VISIBLE:View.GONE);
-        artBox.setVisibility(editing || browse || r.thumbnail || !data[3].isEmpty() || (manga && r.badge)?View.VISIBLE:View.GONE);
+        branding.setVisibility(playing && !data[2].isEmpty()?View.VISIBLE:View.GONE);
+        boolean timed=r.time && !((manga || app==3) && example==1);
+        long current=now!=null?Listener.position:sampleVideo?6000:example==1?728000:435000;
+        long duration=now!=null?Listener.duration:sampleVideo?19000:example==1?9300000:1469000;
+        boolean timeline=timed && app!=4 && !playing && !browse && !manga && duration>0;
+        progress.setVisibility(timeline?View.VISIBLE:View.GONE);
+        stamps.setVisibility(timeline?View.VISIBLE:View.GONE);
+        if(timeline){
+            progress.setProgress((int)Math.min(100,100L*Math.max(0,current)/duration));
+            elapsed.setText(previewClock(current));
+            totalTime.setText(previewClock(duration));
+        }
+        clock.setVisibility(timed && !timeline?View.VISIBLE:View.GONE);
+        clock.setText(now!=null?previewClock(current):browse?"◷  02:15":"◷  04:32");
+        showBadge(data[RpcProfile.BADGE],data[RpcProfile.HOVER]);
+        artBox.setVisibility(editing || browse || r.thumbnail || !data[3].isEmpty() ||
+            !data[RpcProfile.BADGE].isEmpty()?View.VISIBLE:View.GONE);
         ((View)title.getParent()).setPadding(artBox.getVisibility()==View.GONE?0:a.dp(12),0,0,0);
         if(custom!=null && loaded.equals(data[3]))cover.setImageBitmap(custom);
         else if(r.thumbnail && data[3].isEmpty() && app==Policy.index() && Listener.enabled && !browse
@@ -616,8 +651,7 @@ final class Studio {
         else if(app==4)cover.setImageDrawable(a.appIcon(4,66).getDrawable());
         else cover.setImageResource(app==3?R.drawable.app_youtube:browse && app==0?R.drawable.app_nuvio:
             browse && app==1?R.drawable.app_stremio:browse && manga && r.badge?R.drawable.app_mihon:R.drawable.mireu);
-        boolean badgeAlone=manga && r.badge && r.fields[3].isEmpty() && (browse || !r.thumbnail);
-        if(badgeAlone){cover.setImageResource(R.drawable.app_mihon);badgePreview.setVisibility(View.GONE);}
+        if(RpcProfile.MIHON_ICON.equals(data[3]))cover.setImageResource(R.drawable.app_mihon);
         for(TextView target:new TextView[]{heading,title,sub,branding}){
             if(Boolean.valueOf(editing).equals(target.getTag()))continue;
             target.setTag(editing);
@@ -646,6 +680,7 @@ final class Studio {
         for(int i=0;i<8;i++)e.putString("f"+i,r.fields[i]);
         if(app==3)e.putBoolean("ytButtons",r.findIt).putBoolean("ytCreator",r.creator).putBoolean("ytThumbnail",r.thumbnail);
         if(app!=3)e.putBoolean("coverArt",r.thumbnail);
+        e.putString("badgeUrl",r.badgeUrl).putString("badgeText",r.badgeText);
         e.putBoolean("findIt",r.findIt).putBoolean("time",r.time).putBoolean("badge",r.badge).putInt("type",type).apply();
         if(hideExplicit!=null && (hideExplicit.isChecked()!=privacy.getBoolean("hideExplicit",false)
                 || shareCategory.isChecked()!=privacy.getBoolean("shareCategory",false))){
@@ -670,6 +705,69 @@ final class Studio {
                 else{custom=result;loaded=link;refresh();if(sheet!=null)sheet.dismiss();}
             });
         }).start();
+    }
+    static String badgeIcon(int app){
+        switch(app){
+            case 0:return Browsing.ICON;
+            case 1:return Browsing.STREMIO;
+            case 2:return RpcProfile.MIHON_ICON;
+            case 3:return YouTube.ICON;
+            case 4:return RpcProfile.ROBLOX_ICON;
+            default:return "";
+        }
+    }
+    void showBadge(String icon,String label){
+        badgePreview.setVisibility(icon.isEmpty()?View.GONE:View.VISIBLE);
+        artBox.setTouchDelegate(icon.isEmpty()?null:badgeTouch);
+        badgePreview.setContentDescription("Edit small badge • "+label);
+        String link=app!=4 && icon.equals(badgeIcon(app))?"":icon;
+        if(requestedBadge.equals(link))return;
+        int request=++badgeRequest;
+        requestedBadge=link;
+        badgePreview.setImageDrawable(a.appIcon(app,24).getDrawable());
+        if(link.isEmpty())return;
+        new Thread(()->{
+            Bitmap result=null;
+            try{result=fetch(link);}catch(Exception ignored){}
+            Bitmap bitmap=result;
+            a.runOnUiThread(()->{
+                if(!dialog.isShowing() || request!=badgeRequest)return;
+                if(bitmap!=null)badgePreview.setImageBitmap(bitmap);
+                else{
+                    Toast.makeText(a,"Badge preview unavailable. Check the direct image link.",Toast.LENGTH_LONG).show();
+                }
+            });
+        }).start();
+    }
+    void editBadge(){
+        if(sheet!=null)return;
+        LinearLayout form=a.box(false);a.pad(form,20,10);
+        TextView note=new TextView(a);
+        note.setText("Leave blank for the app icon and name. Previewing a custom image contacts its host. Use a public link.");
+        a.add(form,note,0);
+        EditText url=new EditText(a),label=new EditText(a);
+        url.setSingleLine(true);url.setHint("HTTPS image URL");url.setText(badgeUrl);
+        url.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+        label.setSingleLine(true);label.setHint("Hover text • "+RpcProfile.APPS[app]);label.setText(badgeText);
+        a.add(form,url,8);a.add(form,label,6);
+        ScrollView scroll=new ScrollView(a);scroll.addView(form);
+        AlertDialog popup=new AlertDialog.Builder(a).setTitle(RpcProfile.APPS[app]+" badge")
+            .setView(scroll).setNegativeButton("Cancel",null)
+            .setNeutralButton("Reset",(d,i)->setBadge("",""))
+            .setPositiveButton("Apply",null).show();
+        popup.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String link=url.getText().toString().trim(),text=label.getText().toString().trim();
+            if(!link.isEmpty() && !RpcProfile.link(link)){url.setError("Use a direct HTTPS image URL");return;}
+            if(!RpcProfile.validHover(text)){
+                label.setError("Enter 2–128 UTF-8 bytes or leave blank");return;
+            }
+            setBadge(link,text);popup.dismiss();
+        });
+    }
+    void setBadge(String link,String text){
+        if(!link.isEmpty() && badgeUrl.equals(link))requestedBadge="";
+        badgeUrl=link;badgeText=text;editing=true;
+        if(!badge.isChecked())badge.setChecked(true);else refresh();
     }
     static Bitmap fetch(String link)throws Exception{
         java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(link).openConnection();

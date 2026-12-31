@@ -45,7 +45,7 @@ final class Delivery {
         if(chapter.isEmpty() || !chapter.equals(reader) || current<=0 || page<=0){
             settleAt=burstDeadline=0;
         }else if(current!=page && !key.equals(observed)){
-            if(burstDeadline==0)burstDeadline=now+1000;
+            if(burstDeadline==0)burstDeadline=now+600;
             settleAt=Math.min(now+140,burstDeadline);
         }
         reader=chapter;page=current;observed=key;
@@ -81,7 +81,8 @@ final class Delivery {
         if(pending && now-sent>=10000) acknowledge(false,now);
         boolean priority=!mihon && playbackChange(key,from);
         boolean changed=priority || Policy.changed(key,previous,from,start,now,sent)
-            || (key.startsWith("browse/") && now-sent>=10000);
+            || (key.startsWith("browse/") && now-sent>=10000)
+            || (mihon && accepted && now-sent>=20000);
         if(!changed && (pending || failures==0)) return -1;
         // SDK holds above and failure backoff still apply to every priority update.
         if(mihon || priority)return Math.max(0,retryAt-now);

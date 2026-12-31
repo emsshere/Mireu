@@ -24,6 +24,7 @@ final class AutoVideo {
     static String id="",channel="",status="";
     private static long retry,backoff;
     private static String lastFailure="";
+    static boolean resolving(){return !key.isEmpty() && id.isEmpty() && (task!=null || !checks.isEmpty());}
     static String message(){
         long left=retry-SystemClock.elapsedRealtime();
         return retry!=Long.MAX_VALUE && left>0?status+" • retry in "+((left+999)/1000)+"s":status;
@@ -46,7 +47,7 @@ final class AutoVideo {
         List<String> candidates=k.equals(key)?retryIds:null;
         cancel();key=k;retry=Long.MAX_VALUE;
         String[] hit=cache.get(k);
-        if(hit!=null){id=hit[0];channel=hit[1];status="Matched automatically";return;}
+        if(hit!=null){id=hit[0];channel=hit[1];status="Verified session cache";return;}
         if(now<backoff){retry=backoff;status=lastFailure;return;}
         int ticket=generation;
         String api=apiKey;
@@ -63,6 +64,7 @@ final class AutoVideo {
             }catch(Exception e){
                 ui.post(()->{
                     if(!active(ticket))return;
+                    task=null;
                     boolean temporary=!(e instanceof Problem) || e.getMessage().contains("HTTP 5");
                     backoff=SystemClock.elapsedRealtime()+(temporary?retryDelay():60000L);
                     retry=backoff;
@@ -83,6 +85,7 @@ final class AutoVideo {
     // from the active video, regardless of response order.
     private static void verify(int ticket,String title,String by,List<String> ids){
         if(!active(ticket))return;
+        task=null;
         if(ids.isEmpty()){
             status="No matching search results";retry=SystemClock.elapsedRealtime()+300000;
             Listener.wake();return;

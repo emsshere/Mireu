@@ -150,10 +150,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_app_presence_Bridge_identity(JNIEnv* e
 extern "C" JNIEXPORT void JNICALL Java_app_presence_Bridge_publish(
     JNIEnv* env,jclass,jobjectArray data,jint type,jlong start,jlong end){
     auto seq=++generation;
-    if(!verified() || !data || env->GetArrayLength(data)!=9){result=-1;return;}
+    constexpr int fieldCount=10; // RpcProfile.FIELD_COUNT, including small image and hover text.
+    if(!verified() || !data || env->GetArrayLength(data)!=fieldCount){result=-1;return;}
     result=0;
-    std::string fields[9];
-    for(int i=0;i<9;++i){
+    std::string fields[fieldCount];
+    for(int i=0;i<fieldCount;++i){
         auto part=static_cast<jbyteArray>(env->GetObjectArrayElement(data,i));
         if(!part){result=-1;return;}
         fields[i]=bytes(env,part);
@@ -169,11 +170,13 @@ extern "C" JNIEXPORT void JNICALL Java_app_presence_Bridge_publish(
     const auto& badge=fields[8];
     if(!url.empty() || !badge.empty()){
         discordpp::ActivityAssets assets;
-        assets.SetLargeImage(url.empty()?badge:url);
-        assets.SetLargeText(url.empty()?"Mihon":fields[type==1?0:1]);
-        if(!badge.empty() && !url.empty()){
+        if(!url.empty()){
+            assets.SetLargeImage(url);
+            assets.SetLargeText(fields[type==1?0:1]);
+        }
+        if(!badge.empty()){
             assets.SetSmallImage(badge);
-            assets.SetSmallText("Mihon");
+            assets.SetSmallText(fields[9]);
         }
         activity.SetAssets(assets);
     }

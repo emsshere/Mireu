@@ -138,7 +138,6 @@ public class Main extends Activity {
         if(stream==1)pad(mark,size/10,size/10);
         return mark;
     }
-    private Button nuvioActivity;
     private static final String NUVIO_VERSION="nuvioPackage";
     private Policy.Nuvio savedNuvio(){
         return Policy.Nuvio.saved(getPreferences(MODE_PRIVATE).getString(NUVIO_VERSION,null));
@@ -244,7 +243,7 @@ public class Main extends Activity {
                 lockToast.show();
                 return;
             }
-            if(stream==0 && !Listener.enabled && savedNuvio()==null){
+            if(stream==0 && !Listener.enabled){
                 pickNuvio(()->{Listener.choose(0);select(2,true);});
                 return;
             }
@@ -777,8 +776,6 @@ public class Main extends Activity {
         presenceState=text("",12,SOFT,true);pad(presenceState,9,5);
         put(presence,presenceState,-2,-2,0,0);
         presenceHelp=label(share,"",14,SOFT,false,9);
-        nuvioActivity=button(share,"Nuvio version",0xff273449,MINT,10);
-        nuvioActivity.setOnClickListener(v->pickNuvio(null));
         gameAccess=button(share,"Roblox detection",0xff273449,MINT,10);
         gameAccess.setOnClickListener(v->gameSetup());
         step=button(share,"",LILAC,BG,14);
@@ -832,29 +829,34 @@ public class Main extends Activity {
         if(Listener.enabled){
             Toast.makeText(this,"Stop sharing before changing detection.",Toast.LENGTH_SHORT).show();return;
         }
-        boolean running=PhoneDetection.available(),enabled=PhoneDetection.enabled(this);
+        final boolean manga=Policy.mihon;
+        boolean running=PhoneDetection.available(),enabled=manga?MihonAssist.enabled(this):PhoneDetection.enabled(this);
         Intent open=getPackageManager().getLaunchIntentForPackage(PhoneDetection.MANAGER);
         boolean installed=open!=null;
         String action=!running?(installed?"Open Shizuku":"Get Shizuku"):
             !PhoneDetection.granted()?"Allow access":enabled?"Done":"Enable detection";
         LinearLayout form=box(false);pad(form,20,8);
-        label(form,PhoneDetection.label(this),15,MINT,true,0);
-        label(form,"Shizuku grants elevated access. While sharing Roblox, Mireu checks Roblox game events on this phone. It sends game IDs to Roblox for artwork and titles. Raw logs stay on the phone and are never saved.",14,SOFT,false,8);
+        label(form,manga?MihonAssist.label(this):PhoneDetection.label(this),15,MINT,true,0);
+        label(form,manga?"Optional enhanced detection uses Shizuku’s elevated access to check whether Mihon’s main screen is active when accessibility is unavailable. Only a yes or no answer leaves the helper. Standard detection continues without Shizuku. Hide NSFW disables this fallback.":"Shizuku grants elevated access. While sharing Roblox, Mireu checks Roblox game events on this phone. It sends game IDs to Roblox for artwork and titles. Raw logs stay on the phone and are never saved.",14,SOFT,false,8);
         if(!running)label(form,"Start Shizuku, then return here to allow Mireu. Without root or a computer, Shizuku needs wireless debugging to start, including after a reboot.",14,WHITE,false,12);
         else if(!PhoneDetection.granted())label(form,"Approve Mireu in the Shizuku prompt. If it doesn’t appear, open Shizuku → Authorized applications and allow Mireu.",14,WHITE,false,12);
         if(enabled)label(form,"Disable stops detection in Mireu. Revoke permission separately in Shizuku.",13,SOFT,false,10);
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Roblox detection").setView(scroll)
+        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(manga?"Mihon detection":"Roblox detection").setView(scroll)
             .setNegativeButton("Cancel",null).setPositiveButton(action,(dialog,i)->{
                 if(running){
-                    if(!enabled || !PhoneDetection.granted())PhoneDetection.authorize(this);
+                    if(manga){
+                        if(PhoneDetection.granted())MihonAssist.enable(this,true);
+                        else try{rikka.shizuku.Shizuku.requestPermission(MihonAssist.REQUEST);}
+                        catch(RuntimeException e){Toast.makeText(this,"Check Shizuku access",Toast.LENGTH_SHORT).show();}
+                    }else if(!enabled || !PhoneDetection.granted())PhoneDetection.authorize(this);
                 }else try{
                     returningFromShizuku=true;
                     startActivity(installed?open:new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://shizuku.rikka.app/download/")));
                 }catch(RuntimeException e){returningFromShizuku=false;Toast.makeText(this,"Open Shizuku to continue.",Toast.LENGTH_LONG).show();}
                 render();
             });
-        if(enabled)builder.setNeutralButton("Disable",(dialog,i)->{PhoneDetection.disable(this);render();});
+        if(enabled)builder.setNeutralButton("Disable",(dialog,i)->{if(manga)MihonAssist.enable(this,false);else PhoneDetection.disable(this);render();});
         builder.show();
     }
     void openEditor(int index){
@@ -1186,9 +1188,6 @@ public class Main extends Activity {
         batteryHelp.setText(battery?"Background access granted. Turning optimization back on stops sharing.":BATTERY_HELP+"\n\n"+BATTERY_STEPS);
         batteryFallback.setVisibility(battery?View.GONE:View.VISIBLE);
         batterySettings.setText(battery?"Manage in app info":"Disable battery optimization");
-        String versionLabel=savedNuvio()==null?"Choose Nuvio version":Policy.nuvio.label+"  •  Change version";
-        nuvioActivity.setVisibility(Policy.index()==0 && !live?View.VISIBLE:View.GONE);
-        nuvioActivity.setText(versionLabel);
         updateChoice(first,0,live);
         updateChoice(second,1,live);
         updateChoice(third,2,live);
@@ -1203,7 +1202,7 @@ public class Main extends Activity {
             activityApp=Policy.index();detailsOpen=false;
             sourceIcon.removeAllViews();put(sourceIcon,appIcon(activityApp,42),42,42,0,0);
         }
-        selected.setText(activityApp==0 && savedNuvio()!=null?Policy.nuvio.label:Policy.source());
+        selected.setText(Policy.source());
         int count=(battery?1:0)+(connected?1:0)+(linked?1:0)+(Browsing.granted(this)?1:0)+(Sharing.notificationBlocked(this)?0:1);
         summary.setClickable(live || !ready);summary.setFocusable(live || !ready);
         summary.setTextColor(live?MINT:SOFT);
@@ -1236,7 +1235,8 @@ public class Main extends Activity {
             touch(toggle,live?0xff342333:MINT,15,0);toggle.setTextColor(live?ROSE:BG);
             if(changed && animate() && page==2)enter(share,0,4);
         }
-        gameAccess.setVisibility(Policy.roblox?View.VISIBLE:View.GONE);
+        gameAccess.setVisibility(Policy.roblox || Policy.mihon?View.VISIBLE:View.GONE);
+        if(Policy.mihon)gameAccess.setText(MihonAssist.label(this));
         if(Policy.roblox){
             gameAccess.setText(PhoneDetection.label(this));
 
@@ -1426,7 +1426,8 @@ public class Main extends Activity {
         super.onResume();updates.resume();Bridge.visible(true);browseSettings();refresh.run();
         if(returningFromShizuku){
             returningFromShizuku=false;
-            if(Policy.roblox && !Listener.enabled && PhoneDetection.available() &&
+            if(Policy.mihon && !Listener.enabled && PhoneDetection.available())gameSetup();
+            else if(Policy.roblox && !Listener.enabled && PhoneDetection.available() &&
                 (!PhoneDetection.enabled(this) || !PhoneDetection.granted()))gameSetup();
         }
     }

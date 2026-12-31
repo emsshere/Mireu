@@ -9,11 +9,37 @@ final class RpcProfile {
     static final String[] APPS={"Nuvio","Stremio","Mihon","YouTube","Roblox"};
     static final String[] TYPES={"Watching","Playing","Listening to","Competing in"};
     static final String[] DEFAULTS={"Powered by MireuRPC","{title}","{subtitle}","","","","",""};
-    static final int NAME=0,TITLE=1,STATE=2,IMAGE=3;
+    static final int NAME=0,TITLE=1,STATE=2,IMAGE=3,BADGE=8,HOVER=9,FIELD_COUNT=10;
     final String[] fields=DEFAULTS.clone();
     int type;
     boolean creator=true,thumbnail=true;
     boolean time=true,badge=true,findIt=true;
+    String badgeUrl="",badgeText="";
+    static final String MIHON_ICON="https://avatars.githubusercontent.com/u/156513628?v=4";
+    static final String ROBLOX_ICON="https://play-lh.googleusercontent.com/QqZj22aXblAyYDxLQw-Gg0ycW0QkKhrDnwqgERZU9BMRXZnMlgXfq-94sikG5mEpt_I0lzZxcUzfLblmQgwYzUE=w240-h480";
+    static boolean badgeActive(int app,String key,boolean confirmedVideo,boolean experience){
+        boolean playback=key.startsWith("Playing\n") || key.startsWith("Paused\n");
+        if(app==3)return confirmedVideo && playback;
+        if(app==4)return experience && key.startsWith("roblox/");
+        if(app==2)return key.equals("mihon/read/") || key.equals("mihon/chapters/");
+        return (app==0 || app==1) && playback;
+    }
+    static boolean validHover(String text){
+        return text.isEmpty() || (bytes(text)>=2 && bytes(text)<=128 && text.codePoints().noneMatch(Character::isISOControl));
+    }
+    void applyBadge(Card card,int app,boolean active,String icon){
+        applyBadge(card,app,active,icon,false);
+    }
+    void applyBadge(Card card,int app,boolean active,String icon,boolean previewCover){
+        boolean visible=active && badge;
+        card.data[BADGE]=visible?(link(badgeUrl)?badgeUrl:icon):"";
+        card.data[HOVER]=visible?(validHover(badgeText) && !badgeText.isEmpty()?badgeText:APPS[app]):"";
+        if(app==2 && badge && !previewCover && card.data[IMAGE].isEmpty()){
+            // Preserve the original Mihon fallback when a book has no artwork.
+            card.data[IMAGE]=MIHON_ICON;
+            if(card.data[BADGE].equals(MIHON_ICON))card.data[BADGE]=card.data[HOVER]="";
+        }
+    }
     static RpcProfile defaults(int app){
         RpcProfile r=new RpcProfile();
         if(app==3 || app==4)r.fields[NAME]=APPS[app];
@@ -175,7 +201,10 @@ final class RpcProfile {
         Card select(String key,Card full){
             if(!key.equals(rejected))return full;
             if(blocked)return null;
-            return new Card(new String[]{"Roblox",full.data[TITLE],"","","","","","",""},1,0,0);
+            String[] data=new String[FIELD_COUNT];
+            Arrays.fill(data,"");
+            data[NAME]="Roblox";data[TITLE]=full.data[TITLE];
+            return new Card(data,1,0,0);
         }
     }
     String browseText(int app,String line){
@@ -200,7 +229,7 @@ final class RpcProfile {
             if(year && !fields[TITLE].contains("{year}"))v.put("title",title+" ("+media+")");
             v.put("subtitle",genres);
         }
-        String[] data=Arrays.copyOf(fields,9);
+        String[] data=Arrays.copyOf(fields,FIELD_COUNT);
         data[NAME]=fill(fields[NAME],v,app==3 || app==4?APPS[app]:DEFAULTS[NAME]);
         data[TITLE]=fill(fields[TITLE],v,bytes(title)>=2?title:APPS[app]+" • "+title);
         data[STATE]=fill(fields[STATE],v,"");
@@ -214,7 +243,7 @@ final class RpcProfile {
         }
         boolean hideCover=app!=3 && !thumbnail && !title.equals("Browsing "+APPS[app]) && !(app==0 && title.equals("Browsing Nuvio Enhanced"));
         data[IMAGE]=!fields[IMAGE].isEmpty()?fields[IMAGE]:hideCover?"":image;
-        data[8]=app==2 && badge?"https://avatars.githubusercontent.com/u/156513628?v=4":"";
+        data[BADGE]=data[HOVER]="";
         return new Card(data,app==3?0:type,time?start:0,time?end:0);
     }
 }
